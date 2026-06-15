@@ -1,0 +1,17 @@
+# Carpetas excluidas por ahora
+comercial/
+tests/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Sistema operativo
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Editores
+.vscode/
+.idea/
+*.swp

@@ -1,0 +1,80 @@
+# Arquitectura técnica — TopDrinks
+
+Documento para quien mantenga el sistema (no para el usuario final; eso está en `README.md`, `GUIA_DE_USO.md` y la hoja **Info**).
+
+## Qué es
+
+Sistema de gestión y contabilidad para un local de bebidas, **todo en un único Google Sheets** manejado por un Apps Script (`Code.gs`). Cubre: catálogo (productos y combos), compras, ventas, **stock y ganancia por venta con costeo FIFO real por lotes**, saldos de **Caja** y **Banco** (únicas dos cuentas) y **gastos**. Usuario final no técnico, en Argentina (locale **es_AR**).
+
+## Archivos
+
+- `Code.gs` — script completo (setup + motores de cálculo + triggers). Único entregable que se pega en Apps Script.
+- `tests/test_fifo.js` — tests de la lógica pura con Node (`node tests/test_fifo.js`).
+- `README.md` — instalación + manual para el usuario.
+- `GUIA_DE_USO.md` / `Instrucciones_para_pegar.txt` — uso diario y nomenclatura (la 2ª, en texto plano para pegar en una hoja).
+- La hoja **Info** (la genera el script) replica lo esencial del uso diario adentro de la planilla.
+
+## DECISIÓN DE DISEÑO CLAVE: el script NO escribe fórmulas
+
+En el locale del usuario (es_AR, separador de argumentos `;`), las fórmulas que el script escribía con `setFormula` daban **`#ERROR!` ("Error de análisis de fórmula")** de forma sistemática — primero con `VLOOKUP`/`ARRAYFORMULA`/`FILTER`, después también con `SUMIF`/`SUMIFS`. La conversión de coma→punto y coma de `setFormula` no es confiable en ese locale.
+
+**Solución definitiva (no regresionar):** **no hay NINGUNA fórmula en toda la planilla.** Todo lo calculado lo computa el Apps Script en memoria y lo escribe como **valores** con `setValues`. Esto es 100% independiente del locale y está cubierto por tests.
+
+> ⚠️ No agregar `setFormula`/`ARRAYFORMULA`/`FILTER` al sistema. Si hace falta un cálculo nuevo, hacerlo en el script y escribir el valor.
+
+Columnas/hojas que antes eran fórmulas y ahora las llena el script: Nombre y Total (Ventas/Compras), nombres de Combos, Stock entero, Productos (stock/costo/valuación), saldos de Caja y Banco, Resumen (general y por mes) y las listas de códigos de `_Listas`.
+
+## Disparadores
+
+- `onOpen()` — menú **TopDrinks**: *Recalcular todo*, *Reaplicar formato y validaciones*, *Ayuda*.
+- `alEditar(e)` — **trigger instalable** de edición (lo crea `instalarTrigger_`; necesita autorización completa, por eso no alcanza el `onEdit` simple). Según la hoja editada:
+  - **Productos** → `refrescarListas_` (actualiza desplegables de códigos).
+  - **Gastos** o **Caja y Banco** → `actualizarSaldosYResumen_` (no recalcula FIFO).
+  - **Ventas** → autocompleta Nombre y precio; si la fila quedó completa, `ejecutarRecalculo_`.
+  - **Compras / Combos** → autocompleta nombres; si la fila quedó completa, `ejecutarRecalculo_`.
+  - `LockService` evita recálculos superpuestos. Los `setValues` del script **no** re-disparan el trigger.
+
+## Motores de cálculo (lógica pura, testeable sin Sheets)
+
+1. **`motorFIFO_(productosFilas, combosFilas, comprasFilas, ventasFilas)`** — **full-recompute**: rehace todo desde cero. Ordena compras+ventas en una línea de tiempo `(fecha, compra-antes-que-venta, fila)`, explota combos a componentes, consume lotes FIFO con puntero, maneja stock insuficiente (costo al último conocido + aviso) y devoluciones (cantidad negativa, reingreso al frente de la cola). Devuelve qué escribir en Ventas (nombre/total/costo/ganancia/aviso/nota), Compras (restante del lote), Combos (nombres), Stock y Productos, más la lista de `errores`.
+2. **`calcularCajaYResumen_(ventas, compras, gastos, movimientos, valorStock, hoy)`** — calcula saldos de Caja/Banco (no necesita FIFO; suma los valores ya escritos) y el Resumen general + 24 meses (ventana móvil que termina en el mes actual, **mes actual arriba**). `hoy` se pasa como parámetro para testear.
+
+Wrappers que leen/escriben Sheets: `ejecutarRecalculo_` (llama a `motorFIFO_` → `escribirResultados_` → `refrescarListas_` → `actualizarSaldosYResumen_`) y `actualizarSaldosYResumen_`.
+
+El full-recompute es la propiedad clave de robustez: cualquier corrección/borrado/inserción retroactiva queda bien sin estado incremental.
+
+## Hojas y columnas (índices en las constantes `COL_*` de `Code.gs`)
+
+- **Productos**: Código, Nombre, Tipo (Producto/Combo), Precio venta · *(script)* Stock, Último costo, Valor stock · Activo (vacío o "Sí" = activo; solo "No" desactiva).
+- **Combos**: Código combo, *(script)* Nombre combo, Código componente, *(script)* Nombre componente, Cantidad por combo.
+- **Compras**: Fecha, Código, *(script)* Nombre, Cantidad, Costo unit, *(script)* Total, Medio (Caja/Banco/**Stock inicial**), *(script)* Restante del lote, Obs.
+- **Ventas**: Fecha, Código, *(script)* Nombre, Cantidad (negativa = devolución), Precio (autocompletado, sobreescribible), Descuento (%), *(script)* Total, Medio, *(script)* Costo FIFO, Ganancia, Aviso, Obs.
+- **Gastos**: Fecha, Concepto, Categoría, Monto, Medio, Obs. (Categoría "Arqueo de caja y banco" para registrar faltantes de arqueo.)
+- **Caja y Banco**: bloque superior B2/B3/B4 = saldos Caja/Banco/Total *(script, sin saldo inicial)*; tabla de movimientos desde fila 11 (Fecha, Tipo, Monto, Obs). Tipos: transferencias Caja↔Banco, retiros y **aportes** del dueño/socios.
+- **Stock** / **Resumen** / **Info** — 100% generadas por el script. **_Listas** (oculta) — A/B/C códigos (script) + D..J listas estáticas para validaciones.
+
+⚠️ Si se reordena alguna columna, actualizar la constante `COL_*` correspondiente **y** los lectores en `actualizarSaldosYResumen_`/`calcularCajaYResumen_` (que leen por índice).
+
+## Validaciones / desplegables
+
+`aplicarValidaciones_` usa `requireValueInRange` apuntando a `_Listas`. Las columnas A/B/C de `_Listas` (códigos comprables, vendibles, combos) las llena `refrescarListas_` leyendo Productos (no fórmulas). Se refresca en el setup, al editar Productos y en cada recálculo.
+
+## Setup idempotente
+
+`configurarPlanilla()` se puede re-ejecutar sin perder datos: recrea hojas faltantes, reaplica encabezados/formato/validaciones/protecciones, limpia fórmulas viejas en las columnas automáticas y deja Caja/Resumen con valores. Fija `setSpreadsheetLocale('es_AR')`. Protecciones tipo *warning-only* sobre columnas automáticas.
+
+## Formato (restricción del usuario)
+
+Texto plano: **solo fondos de color y bordes negros, sin cambios de tipografía/tamaño**. Colores: amarillo `#FFF2CC` (carga manual), gris `#D9D9D9`/`#F3F3F3` (automático), rojo `#F4CCCC` (aviso, formato condicional), verde `#D9EAD3` (títulos).
+
+## Testing
+
+`tests/test_fifo.js` carga `Code.gs` en un contexto `vm` y prueba `motorFIFO_` y `calcularCajaYResumen_` con datos simulados (formato `getValues`). Cubre: FIFO por lotes, orden por fecha, combos, descuentos, stock insuficiente, devoluciones, errores de carga, saldos y resumen por mes. Correr ante cualquier cambio de lógica: `node tests/test_fifo.js`.
+
+## Decisiones conceptuales/contables
+
+- **FIFO real** (no promedio): el usuario lo eligió explícitamente.
+- **Combos**: se venden a su precio (cargado en Productos como tipo Combo); descuentan stock y costean sobre sus componentes. No se compran ni tienen stock propio. Combo dentro de combo: rechazado.
+- **Todo al contado**: compras y gastos descuentan Caja/Banco al instante; no hay cuenta corriente de proveedores.
+- **Capital inicial por aportes** (no "saldo inicial"): la plata de arranque se carga como movimientos *Aporte del dueño (Caja/Banco)*. El stock inicial va aparte como compras con medio *Stock inicial* (no toca Caja/Banco).
+- **Nomenclatura de códigos**: `CATEGORÍA-MARCA-TAMAÑO` (mayúsculas, sin espacios/tildes/ñ, guiones). Variantes/sabores pegados a la marca en el medio; el tamaño lo separa el 3er bloque. Combos con prefijo `C-`. **Product-agnostic**: para rubros nuevos (no bebidas) se agrega una categoría de 3 letras; el sistema funciona igual.
