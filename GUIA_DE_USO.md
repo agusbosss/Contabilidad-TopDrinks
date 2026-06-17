@@ -100,6 +100,10 @@ Ejemplo, el combo `C-FERCOCA` (1 fernet + 2 cocas) son dos filas:
 
 Al vender el combo, el sistema descuenta solo el stock de los componentes y calcula la ganancia sobre ellos. Los combos no se compran ni tienen stock propio.
 
+**Vasos preparados:** creá cada vaso en Productos con **Tipo = `Vaso`** y su precio (no tienen stock propio; el costo sale del Consumo barra).
+
+**Envíos:** creá cada envío en Productos con **Tipo = `Envío`** y su precio (lo que cobrás), y cargá su costo en la hoja **Envíos**.
+
 ### Paso 3 — Cargar el capital inicial (hoja Caja y Banco)
 La plata con la que arranca el negocio se carga como **aportes de los socios**, en la tabla de movimientos de la hoja Caja y Banco. Cargá, con la fecha de inicio:
 
@@ -123,18 +127,27 @@ Listo: con el catálogo, los saldos y el stock inicial cargados, ya podés usarl
 Una fila por producto: fecha, código, cantidad, costo unitario y de dónde sale la plata (**Caja** o **Banco**). El stock sube al instante.
 
 ### Las ventas → hoja Ventas
-Una fila por producto o combo vendido. Según el movimiento del local, dos formas:
+Una fila por producto, combo, vaso o envío vendido. Según el movimiento del local, dos formas:
 
 - **Pocas ventas o ventas grandes:** cargá cada venta en el momento. El stock y la caja quedan siempre exactos.
 - **Mucho mostrador:** anotá las ventas en el ticketero o papel durante el día y cargalas todas juntas al cierre.
 
+### Ventas especiales
+- **Fiado:** poné **Estado = Fiado** y dejá el medio de pago vacío. Descuenta stock pero no carga ganancia ni entra a la caja; queda en rojo y aparece en **Pendientes de cobrar**. Cuando te pagan, ponés **Estado = Pagado** y el medio, y recién ahí cuenta.
+- **Vaso preparado:** se carga como una venta normal (el producto es tipo Vaso). No tiene costo en el momento; el costo se calcula con el **Consumo barra** del cierre.
+- **Envío:** se carga como una fila de venta más, con el código del envío (tipo Envío). Suma su precio y su costo.
+- **Devolución:** una fila en Ventas con **cantidad negativa** (ej. -1).
+
 ### Al cierre del día
-1. Cargá los **gastos** del día (servicios, impuestos, etc.) → hoja Gastos.
+1. Cargá los **gastos** del día (servicios, impuestos, insumos, etc.) → hoja Gastos.
 2. Cargá los **movimientos** de plata si hubo (depósito de efectivo en el banco, retiros del dueño) → hoja Caja y Banco.
 3. **Arqueo de caja:** compará el efectivo real del cajón contra el **Saldo actual Caja** de la hoja Caja y Banco. Si no coinciden, primero fijate si es una venta o un gasto que faltó cargar. Si igual **falta plata** (un faltante real que no aparece de otra forma), cargalo como un **gasto** con la categoría **"Arqueo de caja y banco"** y el medio de pago correspondiente (Caja o Banco), así el saldo de la planilla vuelve a coincidir con la realidad.
 
+### Al cierre del fin de semana (si vendés vasos)
+En la hoja **Consumo barra**, cargá las botellas e insumos que se consumieron para armar vasos (fecha, código y cantidad). El sistema descuenta ese stock por FIFO y reparte su costo, en partes iguales, entre los vasos vendidos en ese período. Mientras no cargues el consumo, los vasos quedan "pendientes de costear".
+
 ### Una vez por semana
-Mirá la hoja **Stock** (las filas rojas marcan problemas, como stock negativo) y el **Resumen** (ganancia y resultado del mes).
+Mirá la hoja **Stock** (las filas rojas marcan problemas, como stock negativo), **Pendientes de cobrar** (lo que te deben) y el **Resumen** (ganancia y resultado del mes).
 
 ---
 

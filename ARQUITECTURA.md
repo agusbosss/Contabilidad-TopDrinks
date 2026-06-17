@@ -36,7 +36,7 @@ Columnas/hojas que antes eran fórmulas y ahora las llena el script: Nombre y To
 
 ## Motores de cálculo (lógica pura, testeable sin Sheets)
 
-1. **`motorFIFO_(productosFilas, combosFilas, comprasFilas, ventasFilas)`** — **full-recompute**: rehace todo desde cero. Ordena compras+ventas en una línea de tiempo `(fecha, compra-antes-que-venta, fila)`, explota combos a componentes, consume lotes FIFO con puntero, maneja stock insuficiente (costo al último conocido + aviso) y devoluciones (cantidad negativa, reingreso al frente de la cola). Devuelve qué escribir en Ventas (nombre/total/costo/ganancia/aviso/nota), Compras (restante del lote), Combos (nombres), Stock y Productos, más la lista de `errores`.
+1. **`motorFIFO_(productos, combos, compras, ventas, consumo, envios)`** — **full-recompute**: rehace todo desde cero. Línea de tiempo `(fecha, prioridad, fila)` con compras (0), ventas Producto/Combo (1) y Consumo barra (2) como salidas de stock; consume lotes FIFO con puntero; maneja stock insuficiente (costo al último conocido + aviso) y devoluciones (cantidad negativa). Tipos de producto: **Producto** (stock propio), **Combo** (FIFO de componentes), **Vaso** (costo repartido por cierre desde Consumo barra), **Envío** (costo fijo de la hoja Envíos). **Fiado** (Estado=Fiado): descuenta stock pero deja costo/ganancia en blanco y no suma a Caja/Resumen hasta marcarse Pagado. Devuelve qué escribir en Ventas, Compras, Combos, Consumo barra, Envíos, Stock, Productos, la lista de Pendientes de cobrar y los `errores`. Costeo de vasos: cada fecha de Consumo barra es un "cierre"; su costo se reparte por unidad entre los vasos de la ventana `(cierre previo → cierre]`, con arrastre si un cierre no tiene vasos; los vasos posteriores al último cierre quedan pendientes de costear.
 2. **`calcularCajaYResumen_(ventas, compras, gastos, movimientos, valorStock, hoy)`** — calcula saldos de Caja/Banco (no necesita FIFO; suma los valores ya escritos) y el Resumen general + 24 meses (ventana móvil que termina en el mes actual, **mes actual arriba**). `hoy` se pasa como parámetro para testear.
 
 Wrappers que leen/escriben Sheets: `ejecutarRecalculo_` (llama a `motorFIFO_` → `escribirResultados_` → `refrescarListas_` → `actualizarSaldosYResumen_`) y `actualizarSaldosYResumen_`.
@@ -45,15 +45,20 @@ El full-recompute es la propiedad clave de robustez: cualquier corrección/borra
 
 ## Hojas y columnas (índices en las constantes `COL_*` de `Code.gs`)
 
-- **Productos**: Código, Nombre, Tipo (Producto/Combo), Precio venta · *(script)* Stock, Último costo, Valor stock · Activo (vacío o "Sí" = activo; solo "No" desactiva).
+- **Productos**: Código, Nombre, Tipo (Producto/Combo/Vaso/Envío), Precio venta · *(script)* Stock, Último costo, Valor stock · Activo (vacío o "Sí" = activo; solo "No" desactiva).
 - **Combos**: Código combo, *(script)* Nombre combo, Código componente, *(script)* Nombre componente, Cantidad por combo.
+- **Envíos** (config, estilo Combos): Código del envío (tipo Envío), *(script)* Nombre, Costo del envío.
 - **Compras**: Fecha, Código, *(script)* Nombre, Cantidad, Costo unit, *(script)* Total, Medio (Caja/Banco/**Stock inicial**), *(script)* Restante del lote, Obs.
-- **Ventas**: Fecha, Código, *(script)* Nombre, Cantidad (negativa = devolución), Precio (autocompletado, sobreescribible), Descuento (%), *(script)* Total, Medio, *(script)* Costo FIFO, Ganancia, Aviso, Obs.
-- **Gastos**: Fecha, Concepto, Categoría, Monto, Medio, Obs. (Categoría "Arqueo de caja y banco" para registrar faltantes de arqueo.)
-- **Caja y Banco**: bloque superior B2/B3/B4 = saldos Caja/Banco/Total *(script, sin saldo inicial)*; tabla de movimientos desde fila 11 (Fecha, Tipo, Monto, Obs). Tipos: transferencias Caja↔Banco, retiros y **aportes** del dueño/socios.
-- **Stock** / **Resumen** / **Info** — 100% generadas por el script. **_Listas** (oculta) — A/B/C códigos (script) + D..J listas estáticas para validaciones.
+- **Ventas** (14 cols, `COL_VENTAS`): Fecha, Código, *(script)* Nombre, Cantidad (negativa = devolución), Precio (autocompletado), Descuento (%), **Estado** (Pagado/Fiado), **Cliente**, *(script)* Total, Medio, *(script)* Costo FIFO, Ganancia, Aviso, Obs.
+- **Consumo barra**: Fecha, Código (tipo Producto), *(script)* Nombre, Cantidad, *(script)* Costo FIFO, Obs.
+- **Gastos**: Fecha, Concepto, Categoría, Monto, Medio, Obs. (Categorías incluyen "Insumos" y "Arqueo de caja y banco".)
+- **Caja y Banco**: bloque superior B2/B3/B4 = saldos Caja/Banco/Total *(script, sin saldo inicial)*; tabla de movimientos desde fila 11. Tipos: transferencias, retiros y **aportes**.
+- **Pendientes de cobrar** *(script)*: total a cobrar + lista de ventas fiadas.
+- **Stock** *(script)*: Código, Nombre, Comprado, Vendido, Consumido (barra), Stock, Último costo, Valor, Aviso.
+- **Resumen** / **Info** — generadas por el script. Resumen general = B2:B10 (incluye "Pendiente de cobrar"); tabla por mes desde la fila 14.
+- **_Listas** (oculta) — A/B/C y K códigos (script: comprables, vendibles, combos, envíos) + D..J, L listas estáticas para validaciones.
 
-⚠️ Si se reordena alguna columna, actualizar la constante `COL_*` correspondiente **y** los lectores en `actualizarSaldosYResumen_`/`calcularCajaYResumen_` (que leen por índice).
+⚠️ Si se reordena alguna columna, actualizar la constante `COL_*` correspondiente **y** los lectores por índice en `motorFIFO_`/`calcularCajaYResumen_`/`actualizarSaldosYResumen_`.
 
 ## Validaciones / desplegables
 
@@ -77,4 +82,7 @@ Texto plano: **solo fondos de color y bordes negros, sin cambios de tipografía/
 - **Combos**: se venden a su precio (cargado en Productos como tipo Combo); descuentan stock y costean sobre sus componentes. No se compran ni tienen stock propio. Combo dentro de combo: rechazado.
 - **Todo al contado**: compras y gastos descuentan Caja/Banco al instante; no hay cuenta corriente de proveedores.
 - **Capital inicial por aportes** (no "saldo inicial"): la plata de arranque se carga como movimientos *Aporte del dueño (Caja/Banco)*. El stock inicial va aparte como compras con medio *Stock inicial* (no toca Caja/Banco).
-- **Nomenclatura de códigos**: `CATEGORÍA-MARCA-TAMAÑO` (mayúsculas, sin espacios/tildes/ñ, guiones). Variantes/sabores pegados a la marca en el medio; el tamaño lo separa el 3er bloque. Combos con prefijo `C-`. **Product-agnostic**: para rubros nuevos (no bebidas) se agrega una categoría de 3 letras; el sistema funciona igual.
+- **Fiado**: venta a crédito. Descuenta stock en su fecha pero no reconoce venta/costo/ganancia ni caja hasta marcarse Pagado (criterio de caja, reconocido en la fecha de la venta original). Fila roja + hoja "Pendientes de cobrar".
+- **Vasos preparados** (tipo Vaso): se venden sin costo al momento; el costo sale del consumo de barra (stock real FIFO) cargado en "Consumo barra" al cierre, repartido en partes iguales por unidad entre los vasos del período/cierre.
+- **Envíos** (tipo Envío): se venden como un ítem más; precio en Productos, costo en la hoja Envíos. El costo solo resta de la ganancia (no descuenta Caja por separado).
+- **Nomenclatura de códigos**: `CATEGORÍA-MARCA-TAMAÑO` (mayúsculas, sin espacios/tildes/ñ, guiones). Variantes/sabores pegados a la marca en el medio; el tamaño lo separa el 3er bloque. Combos con prefijo `C-`. **Product-agnostic**: para rubros nuevos (no bebidas) se agrega una categoría de 3 letras; el sistema funciona igual. **Ningún prefijo es obligatorio a nivel código**: el script solo exige que el código sea único y no vacío (`normalizarCodigo_` = `trim().toUpperCase()`), y lo que define un combo es la columna **Tipo = "Combo"**, no el prefijo `C-`. El formato es convención humana/visual, no se parsea.
