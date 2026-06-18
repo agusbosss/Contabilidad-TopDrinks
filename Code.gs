@@ -424,6 +424,9 @@ function configurarStock_(ss) {
 
 function configurarResumen_(ss) {
   const hoja = obtenerHoja_(ss, HOJAS.RESUMEN);
+  // Limpia todo el área (contenido, formato y bordes) para no dejar restos de un
+  // layout anterior (ej. el bloque "POR MES" se corrió una fila al agregar Pendiente).
+  hoja.getRange(1, 1, 60, 6).clear();
 
   hoja.getRange('A1').setValue('RESUMEN GENERAL').setBackground(COLORES.titulo);
   const etiquetas = [
@@ -912,7 +915,8 @@ function actualizarSaldosYResumen_(ss) {
   const stock = ss.getSheetByName(HOJAS.STOCK);
   let valorStock = 0;
   if (stock && stock.getLastRow() >= 3) {
-    stock.getRange(3, 7, stock.getLastRow() - 2, 1).getValues().forEach(function (v) {
+    // Columna 8 = "Valor del stock (costo)" = stock × costo (la 7 es el costo unitario).
+    stock.getRange(3, 8, stock.getLastRow() - 2, 1).getValues().forEach(function (v) {
       if (esNumero_(v[0])) valorStock += v[0];
     });
   }
@@ -1329,6 +1333,8 @@ function motorFIFO_(productosFilas, combosFilas, comprasFilas, ventasFilas, cons
     const cantidad = f[COL_COMPRAS.CANTIDAD - 1];
     const costo = f[COL_COMPRAS.COSTO - 1];
     const medio = f[COL_COMPRAS.MEDIO - 1];
+    // Fila apenas empezada (ej. solo una fecha, sin código ni cantidad): no es error, se ignora.
+    if (codigo === '' && !esNumero_(cantidad)) return;
     const errs = [];
 
     if (!esFechaValida_(fecha)) errs.push('la fecha está vacía o no es una fecha');
@@ -1358,6 +1364,7 @@ function motorFIFO_(productosFilas, combosFilas, comprasFilas, ventasFilas, cons
     const fecha = f[COL_CONSUMO.FECHA - 1];
     const codigo = normalizarCodigo_(f[COL_CONSUMO.CODIGO - 1]);
     const cantidad = f[COL_CONSUMO.CANTIDAD - 1];
+    if (codigo === '' && !esNumero_(cantidad)) return; // fila apenas empezada (ej. solo una fecha)
     const prod = productos.get(codigo);
     consumoOut[i].nombre = codigo ? (prod ? prod.nombre : '(código inexistente)') : '';
     const errs = [];
@@ -1387,6 +1394,7 @@ function motorFIFO_(productosFilas, combosFilas, comprasFilas, ventasFilas, cons
     const errs = [];
     const avisos = [];
 
+    if (codigo === '' && !esNumero_(cantidad)) return; // fila apenas empezada (ej. solo una fecha)
     if (!esFechaValida_(fecha)) errs.push('la fecha está vacía o no es una fecha');
     const prod = productos.get(codigo);
     ventasOut[i].nombre = codigo ? (prod ? prod.nombre : '(código inexistente)') : '';
@@ -1403,7 +1411,8 @@ function motorFIFO_(productosFilas, combosFilas, comprasFilas, ventasFilas, cons
     }
 
     if (descuento === '' || descuento === null) descuento = 0;
-    else if (!esNumero_(descuento) || descuento < 0 || descuento >= 1) { avisos.push('Descuento inválido: se tomó 0%'); descuento = 0; }
+    else if (!esNumero_(descuento) || descuento < 0 || descuento > 100) { avisos.push('Descuento inválido: se tomó 0%'); descuento = 0; }
+    else if (descuento >= 1) descuento = descuento / 100; // "10" o "50" tipeados = 10% / 50% (el desplegable ya da fracción)
 
     if (errs.length > 0) {
       ventasOut[i].aviso = errs.join('; ');

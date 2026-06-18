@@ -85,4 +85,12 @@ Texto plano: **solo fondos de color y bordes negros, sin cambios de tipografía/
 - **Fiado**: venta a crédito. Descuenta stock en su fecha pero no reconoce venta/costo/ganancia ni caja hasta marcarse Pagado (criterio de caja, reconocido en la fecha de la venta original). Fila roja + hoja "Pendientes de cobrar".
 - **Vasos preparados** (tipo Vaso): se venden sin costo al momento; el costo sale del consumo de barra (stock real FIFO) cargado en "Consumo barra" al cierre, repartido en partes iguales por unidad entre los vasos del período/cierre.
 - **Envíos** (tipo Envío): se venden como un ítem más; precio en Productos, costo en la hoja Envíos. El costo solo resta de la ganancia (no descuenta Caja por separado).
+- **Devoluciones** (cantidad negativa): reingresan al frente de la cola FIFO como un **lote aparte** valuado al último costo de venta (no al lote de compra original). Por eso la unidad devuelta suma al Stock y a la valuación, pero **no** reaparece en la columna "Restante del lote" de Compras (esa columna solo audita los lotes de compra). Es correcto financieramente; la suma de "Restante del lote" puede ser menor que el Stock cuando hubo devoluciones.
+
+## Notas de QA / robustez
+
+- El "Valor del stock" del Resumen lee la columna **8** de Stock (valuación = stock × costo), no la 7 (costo unitario). Si se reordenan columnas de Stock, actualizar `actualizarSaldosYResumen_`.
+- El descuento de Ventas acepta tanto fracción del desplegable (0,10) como entero tipeado (10 → 10%); >100 o negativo se toma 0% con aviso.
+- Filas "apenas empezadas" (solo fecha, sin código ni cantidad) en Compras/Ventas/Consumo se ignoran sin generar aviso.
+- El recálculo automático (trigger `alEditar`) es best-effort y usa lock: ante cargas masivas/programáticas muy rápidas puede saltearse; **la garantía es el menú "Recalcular todo"**. Editar manualmente a velocidad humana dispara el recálculo bien.
 - **Nomenclatura de códigos**: `CATEGORÍA-MARCA-TAMAÑO` (mayúsculas, sin espacios/tildes/ñ, guiones). Variantes/sabores pegados a la marca en el medio; el tamaño lo separa el 3er bloque. Combos con prefijo `C-`. **Product-agnostic**: para rubros nuevos (no bebidas) se agrega una categoría de 3 letras; el sistema funciona igual. **Ningún prefijo es obligatorio a nivel código**: el script solo exige que el código sea único y no vacío (`normalizarCodigo_` = `trim().toUpperCase()`), y lo que define un combo es la columna **Tipo = "Combo"**, no el prefijo `C-`. El formato es convención humana/visual, no se parsea.
