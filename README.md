@@ -50,8 +50,7 @@ Todo se calcula solo: el sistema recalcula stock y ganancias automáticamente ca
 | Consumo barra | Al cierre, las bebidas usadas para armar vasos (descuenta stock y costea los vasos). |
 | Stock | Stock y valuación de cada producto. Solo lectura. |
 | Gastos | Gastos que no son mercadería (impuestos, servicios, insumos, etc.). |
-| Caja y Banco | Saldos de las dos cuentas + transferencias, retiros y aportes. |
-| Pendientes de cobrar | Ventas fiadas que faltan cobrar. Solo lectura. |
+| Caja y Banco | Saldos de las dos cuentas + transferencias, retiros, aportes y los totales pendientes de cobrar/pagar. |
 | Productos | El catálogo: códigos, nombres, tipo (Producto/Combo/Vaso/Envío) y precios. |
 | Combos | Qué productos componen cada combo. |
 | Envíos | El costo de cada envío (el precio va en Productos). |
@@ -119,7 +118,8 @@ Al completar la fila se calculan solos el **Total**, el **Costo (FIFO)** y la **
 
 ### Ventas especiales
 
-- **Fiado (a cuenta):** en la venta, poné **Estado = `Fiado`** (y dejá el medio de pago vacío). Se descuenta el stock pero **no** se cuenta la ganancia ni entra a la caja todavía; la fila queda roja y aparece en **Pendientes de cobrar**. Cuando te pagan, cambiás **Estado = `Pagado`** y completás el medio: ahí se carga la ganancia y suma a la caja.
+- **Venta fiada (a cuenta):** en la venta, poné **Estado = `Fiado`** (y dejá el medio de pago vacío). Se descuenta el stock pero **no** se cuenta la ganancia ni entra a la caja todavía; la fila queda roja. Cuando te pagan, cambiás **Estado = `Pagado`** y completás el medio: ahí se carga la ganancia y suma a la caja. El total de lo que te deben aparece en **Resumen** y en **Caja y Banco** ("Pendiente de cobrar").
+- **Compra fiada (a pagar al proveedor):** en la compra, poné **Estado = `Fiado`** (medio vacío). Sube el stock pero **no** baja Caja/Banco todavía; la fila queda roja. Cuando le pagás al proveedor, ponés **Estado = `Pagado`** y el medio: ahí se descuenta de la cuenta. El total que debés aparece como "Pendiente de pagar".
 - **Vaso preparado:** creá el producto en Productos con **Tipo = `Vaso`** y su precio. Cargás la venta del vaso como cualquier otra (al momento no tiene costo). Al cierre del fin de semana, en la hoja **Consumo barra** anotás las botellas/insumos que se usaron (código + cantidad); el sistema descuenta ese stock y reparte el costo entre los vasos vendidos.
 - **Envío:** creá el envío en Productos con **Tipo = `Envío`** y su precio (lo que cobrás), y cargá su costo en la hoja **Envíos**. Cada envío se carga como una fila más de venta, con el código del envío.
 

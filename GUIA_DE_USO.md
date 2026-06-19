@@ -133,7 +133,8 @@ Una fila por producto, combo, vaso o envío vendido. Según el movimiento del lo
 - **Mucho mostrador:** anotá las ventas en el ticketero o papel durante el día y cargalas todas juntas al cierre.
 
 ### Ventas especiales
-- **Fiado:** poné **Estado = Fiado** y dejá el medio de pago vacío. Descuenta stock pero no carga ganancia ni entra a la caja; queda en rojo y aparece en **Pendientes de cobrar**. Cuando te pagan, ponés **Estado = Pagado** y el medio, y recién ahí cuenta.
+- **Venta fiada:** poné **Estado = Fiado** y dejá el medio de pago vacío. Descuenta stock pero no carga ganancia ni entra a la caja; queda en rojo. Cuando te pagan, ponés **Estado = Pagado** y el medio, y recién ahí cuenta. El total que te deben sale en Resumen y Caja ("Pendiente de cobrar").
+- **Compra fiada:** en la compra, **Estado = Fiado** (medio vacío). Sube el stock pero no baja Caja/Banco; queda en rojo. Cuando le pagás al proveedor, ponés **Estado = Pagado** y el medio. El total que debés sale como "Pendiente de pagar".
 - **Vaso preparado:** se carga como una venta normal (el producto es tipo Vaso). No tiene costo en el momento; el costo se calcula con el **Consumo barra** del cierre.
 - **Envío:** se carga como una fila de venta más, con el código del envío (tipo Envío). Suma su precio y su costo.
 - **Devolución:** una fila en Ventas con **cantidad negativa** (ej. -1).
@@ -147,7 +148,7 @@ Una fila por producto, combo, vaso o envío vendido. Según el movimiento del lo
 En la hoja **Consumo barra**, cargá las botellas e insumos que se consumieron para armar vasos (fecha, código y cantidad). El sistema descuenta ese stock por FIFO y reparte su costo, en partes iguales, entre los vasos vendidos en ese período. Mientras no cargues el consumo, los vasos quedan "pendientes de costear".
 
 ### Una vez por semana
-Mirá la hoja **Stock** (las filas rojas marcan problemas, como stock negativo), **Pendientes de cobrar** (lo que te deben) y el **Resumen** (ganancia y resultado del mes).
+Mirá la hoja **Stock** (las filas rojas marcan problemas, como stock negativo) y el **Resumen** (ganancia, resultado del mes y los totales pendientes de cobrar y de pagar). Las ventas/compras fiadas pendientes quedan en rojo en sus hojas.
 
 ---
 

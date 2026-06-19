@@ -28,7 +28,6 @@ const HOJAS = {
   CONSUMO: 'Consumo barra',
   GASTOS: 'Gastos',
   CAJA: 'Caja y Banco',
-  PENDIENTES: 'Pendientes de cobrar',
   STOCK: 'Stock',
   RESUMEN: 'Resumen',
   LISTAS: '_Listas'
@@ -48,11 +47,12 @@ const FILAS_MAX = 5000; // filas con validaciones/formato preparadas
 const COL_PRODUCTOS = { CODIGO: 1, NOMBRE: 2, TIPO: 3, PRECIO: 4, STOCK: 5, ULT_COSTO: 6, VALOR: 7, ACTIVO: 8 };
 const COL_COMBOS = { COMBO: 1, NOMBRE_COMBO: 2, COMPONENTE: 3, NOMBRE_COMP: 4, CANTIDAD: 5 };
 const COL_ENVIOS = { CODIGO: 1, NOMBRE: 2, COSTO: 3 };
-const COL_COMPRAS = { FECHA: 1, CODIGO: 2, NOMBRE: 3, CANTIDAD: 4, COSTO: 5, TOTAL: 6, MEDIO: 7, RESTANTE: 8, OBS: 9 };
+const COL_COMPRAS = { FECHA: 1, CODIGO: 2, NOMBRE: 3, CANTIDAD: 4, COSTO: 5, TOTAL: 6, ESTADO: 7, PROVEEDOR: 8, MEDIO: 9, RESTANTE: 10, AVISO: 11, OBS: 12 };
 const COL_VENTAS = { FECHA: 1, CODIGO: 2, NOMBRE: 3, CANTIDAD: 4, PRECIO: 5, DESCUENTO: 6, ESTADO: 7, CLIENTE: 8, TOTAL: 9, MEDIO: 10, COSTO: 11, GANANCIA: 12, AVISO: 13, OBS: 14 };
 const COL_CONSUMO = { FECHA: 1, CODIGO: 2, NOMBRE: 3, CANTIDAD: 4, COSTO: 5, OBS: 6 };
 const COL_GASTOS = { FECHA: 1, CONCEPTO: 2, CATEGORIA: 3, MONTO: 4, MEDIO: 5, OBS: 6 };
 const NUM_COL_VENTAS = 14;
+const NUM_COL_COMPRAS = 12;
 
 const MOVIMIENTOS_CAJA = [
   'Transferencia Caja a Banco',
@@ -195,12 +195,12 @@ function configurarPlanilla() {
   configurarConsumo_(ss);
   configurarGastos_(ss);
   configurarCaja_(ss);
-  configurarPendientes_(ss);
   configurarStock_(ss);
   configurarResumen_(ss);
   configurarInfo_(ss);
   configurarListas_(ss);
   aplicarValidaciones_(ss);
+  eliminarHojaSiExiste_(ss, 'Pendientes de cobrar'); // hoja vieja: ahora el pendiente va como total en Resumen/Caja
   eliminarHojaPorDefecto_(ss);
   ordenarHojas_(ss);
   instalarTrigger_();
@@ -290,14 +290,24 @@ function configurarCombos_(ss) {
 
 function configurarCompras_(ss) {
   const hoja = obtenerHoja_(ss, HOJAS.COMPRAS);
+  // Cols: A Fecha, B Código, C Nombre*, D Cantidad, E Costo unit, F Total*, G Estado,
+  //       H Proveedor, I Medio, J Restante del lote*, K Aviso*, L Observaciones
   aplicarEncabezados_(hoja, 1,
-    ['Fecha', 'Código', 'Nombre', 'Cantidad', 'Costo unitario', 'Total', 'Medio de pago', 'Restante del lote', 'Observaciones'],
-    [1, 2, 4, 5, 7, 9], [3, 6, 8]);
-  hoja.getRange('C2:C' + FILAS_MAX).clearContent(); // limpia fórmulas viejas (ahora las llena el script)
+    ['Fecha', 'Código', 'Nombre', 'Cantidad', 'Costo unitario', 'Total', 'Estado', 'Proveedor', 'Medio de pago', 'Restante del lote', 'Aviso', 'Observaciones'],
+    [1, 2, 4, 5, 7, 8, 9, 12], [3, 6, 10, 11]);
+  hoja.getRange('C2:C' + FILAS_MAX).clearContent(); // las automáticas las llena el script
   hoja.getRange('F2:F' + FILAS_MAX).clearContent();
   hoja.getRange('A2:A' + FILAS_MAX).setNumberFormat('dd/mm/yyyy');
   hoja.getRange('E2:F' + FILAS_MAX).setNumberFormat('#,##0.00');
-  protegerRangos_(hoja, ['C2:C' + FILAS_MAX, 'F2:F' + FILAS_MAX, 'H2:H' + FILAS_MAX]);
+  protegerRangos_(hoja, ['C2:C' + FILAS_MAX, 'F2:F' + FILAS_MAX, 'J2:K' + FILAS_MAX]);
+
+  // Fila roja cuando hay aviso (incluye compras fiadas pendientes de pagar)
+  const regla = SpreadsheetApp.newConditionalFormatRule()
+    .whenFormulaSatisfied('=$K2<>""')
+    .setBackground(COLORES.error)
+    .setRanges([hoja.getRange('A2:L' + FILAS_MAX)])
+    .build();
+  hoja.setConditionalFormatRules([regla]);
 }
 
 function configurarVentas_(ss) {
@@ -349,23 +359,6 @@ function configurarConsumo_(ss) {
   protegerRangos_(hoja, ['C2:C' + FILAS_MAX, 'E2:E' + FILAS_MAX]);
 }
 
-function configurarPendientes_(ss) {
-  const hoja = obtenerHoja_(ss, HOJAS.PENDIENTES);
-  hoja.getRange('A1').setValue('PENDIENTE DE COBRAR (ventas fiadas)').setBackground(COLORES.titulo);
-  hoja.getRange('A1:F1').setBorder(true, true, true, true, true, true);
-  hoja.getRange('A2').setValue('Total a cobrar');
-  hoja.getRange('B2').setBackground(COLORES.autoCol).setNumberFormat('#,##0.00');
-  hoja.getRange('A2:B2').setBorder(true, true, true, true, true, true);
-
-  aplicarEncabezados_(hoja, 4,
-    ['Fecha', 'Código', 'Nombre', 'Cantidad', 'Total', 'Cliente'],
-    [], [1, 2, 3, 4, 5, 6]);
-  hoja.setFrozenRows(0);
-  hoja.getRange('A5:A' + FILAS_MAX).setNumberFormat('dd/mm/yyyy');
-  hoja.getRange('E5:E' + FILAS_MAX).setNumberFormat('#,##0.00');
-  protegerRangos_(hoja, ['A1:F' + FILAS_MAX]);
-}
-
 function configurarGastos_(ss) {
   const hoja = obtenerHoja_(ss, HOJAS.GASTOS);
   aplicarEncabezados_(hoja, 1,
@@ -395,13 +388,20 @@ function configurarCaja_(ss) {
   hoja.getRange('B2:B4').setNumberFormat('#,##0.00');
   hoja.getRange('A2:B4').setBorder(true, true, true, true, true, true);
 
+  // Info aparte (no afecta el saldo): pendientes de fiado
+  hoja.getRange('A6').setValue('Pendiente de cobrar (fiado)');
+  hoja.getRange('A7').setValue('Pendiente de pagar (fiado)');
+  hoja.getRange('B6:B7').setBackground(COLORES.autoCol);
+  hoja.getRange('B6:B7').setNumberFormat('#,##0.00');
+  hoja.getRange('A6:B7').setBorder(true, true, true, true, true, true);
+
   hoja.getRange('A9').setValue('MOVIMIENTOS (aportes de los socios, transferencias entre Caja y Banco y retiros)').setBackground(COLORES.titulo);
   aplicarEncabezados_(hoja, 10, ['Fecha', 'Tipo', 'Monto', 'Observaciones'], [1, 2, 3, 4], []);
   hoja.getRange('A11:A' + FILAS_MAX).setNumberFormat('dd/mm/yyyy');
   hoja.getRange('C11:C' + FILAS_MAX).setNumberFormat('#,##0.00');
-  hoja.setColumnWidth(1, 160);
+  hoja.setColumnWidth(1, 200);
   hoja.setColumnWidth(2, 260);
-  protegerRangos_(hoja, ['B2:B4']);
+  protegerRangos_(hoja, ['B2:B4', 'B6:B7']);
 }
 
 function configurarStock_(ss) {
@@ -432,26 +432,26 @@ function configurarResumen_(ss) {
   const etiquetas = [
     ['Ventas totales'], ['Costo de la mercadería vendida'], ['Ganancia bruta'],
     ['Gastos'], ['Resultado neto'], ['Saldo Caja'], ['Saldo Banco'],
-    ['Valor del stock (al costo)'], ['Pendiente de cobrar (fiado)']
+    ['Valor del stock (al costo)'], ['Pendiente de cobrar (fiado)'], ['Pendiente de pagar (fiado)']
   ];
-  hoja.getRange('A2:A10').setValues(etiquetas);
-  // Los valores (B2:B10) los calcula y escribe el script (sin fórmulas).
-  hoja.getRange('B2:B10').setNumberFormat('#,##0.00').setBackground(COLORES.autoCol);
-  hoja.getRange('A1:B10').setBorder(true, true, true, true, true, true);
+  hoja.getRange('A2:A11').setValues(etiquetas);
+  // Los valores (B2:B11) los calcula y escribe el script (sin fórmulas).
+  hoja.getRange('B2:B11').setNumberFormat('#,##0.00').setBackground(COLORES.autoCol);
+  hoja.getRange('A1:B11').setBorder(true, true, true, true, true, true);
 
-  hoja.getRange('A12').setValue('POR MES').setBackground(COLORES.titulo);
-  aplicarEncabezados_(hoja, 13,
+  hoja.getRange('A13').setValue('POR MES').setBackground(COLORES.titulo);
+  aplicarEncabezados_(hoja, 14,
     ['Mes', 'Ventas', 'Costo', 'Ganancia bruta', 'Gastos', 'Resultado neto'],
     [], [1, 2, 3, 4, 5, 6]);
   hoja.setFrozenRows(0);
 
   // Las 24 filas de meses (fechas y valores) las llena el script en cada recálculo.
   const filasMes = 24;
-  hoja.getRange('A14:A' + (13 + filasMes)).setNumberFormat('mmmm yyyy');
-  hoja.getRange('B14:F' + (13 + filasMes)).setNumberFormat('#,##0.00');
-  hoja.getRange('A13:F' + (13 + filasMes)).setBorder(true, true, true, true, true, true);
+  hoja.getRange('A15:A' + (14 + filasMes)).setNumberFormat('mmmm yyyy');
+  hoja.getRange('B15:F' + (14 + filasMes)).setNumberFormat('#,##0.00');
+  hoja.getRange('A14:F' + (14 + filasMes)).setBorder(true, true, true, true, true, true);
   hoja.setColumnWidth(1, 220);
-  protegerRangos_(hoja, ['B2:B10', 'A14:F' + (13 + filasMes)]);
+  protegerRangos_(hoja, ['B2:B11', 'A15:F' + (14 + filasMes)]);
 }
 
 function configurarInfo_(ss) {
@@ -515,20 +515,20 @@ function configurarInfo_(ss) {
   fila2('Productos', 'El catálogo: código, nombre, tipo (Producto / Combo / Vaso / Envío) y precio de venta. (Activo = No para dar de baja.)');
   fila2('Combos', 'Qué lleva cada combo (componente + cantidad). El PRECIO del combo va en Productos, no acá.');
   fila2('Envíos', 'El COSTO de cada envío. El precio (lo que cobrás) va en Productos como un producto tipo Envío.');
-  fila2('Compras', 'Cada compra de mercadería: fecha, código, cantidad, costo unitario y medio (Caja/Banco). Sube el stock.');
+  fila2('Compras', 'Cada compra: fecha, código, cantidad, costo unitario, Estado (Pagado/Fiado), proveedor y medio. Sube el stock.');
   fila2('Ventas', 'Cada venta (incluye combos, vasos y envíos): fecha, código, cantidad, precio, descuento, Estado y medio. Devolución = cantidad negativa.');
   fila2('Consumo barra', 'Al cierre, las bebidas usadas para armar vasos: fecha, código y cantidad. Descuenta stock y costea los vasos.');
   fila2('Gastos', 'Lo que NO es mercadería (servicios, impuestos, insumos…). Faltante de arqueo → categoría "Arqueo de caja y banco".');
-  fila2('Caja y Banco', 'Aportes de los socios, transferencias Caja↔Banco y retiros. Los saldos se calculan solos.');
-  fila2('Pendientes de cobrar', 'Solo lectura: las ventas fiadas que faltan cobrar, con el total adeudado.');
+  fila2('Caja y Banco', 'Aportes, transferencias y retiros. Los saldos se calculan solos. También muestra el total pendiente de cobrar y de pagar.');
   fila2('Stock', 'Solo lectura: comprado, vendido, consumido en barra, lo que queda y su valuación al costo.');
-  fila2('Resumen', 'Solo lectura: ventas, costo, ganancia, gastos, resultado y pendiente de cobrar, en total y por mes.');
+  fila2('Resumen', 'Solo lectura: ventas, costo, ganancia, gastos, resultado, pendiente de cobrar y de pagar, en total y por mes.');
   tablaBordes(ini, true);
   espacio();
 
-  seccion('2b)  VENTAS ESPECIALES');
+  seccion('2b)  VENTAS Y COMPRAS ESPECIALES');
   ini = r;
-  fila2('Fiado', 'En la venta, Estado = Fiado: descuenta stock pero NO carga ganancia ni suma a caja; queda en rojo. Al cobrar, ponés Estado = Pagado y el medio.');
+  fila2('Venta fiada', 'En la venta, Estado = Fiado: descuenta stock pero NO carga ganancia ni suma a caja; queda en rojo. Al cobrar, ponés Estado = Pagado y el medio.');
+  fila2('Compra fiada', 'En la compra, Estado = Fiado: sube el stock pero NO baja Caja/Banco; queda en rojo. Al pagarla, ponés Estado = Pagado y el medio.');
   fila2('Vaso preparado', 'Cargás la venta del vaso (sin costo en el momento). El costo sale del "Consumo barra" del cierre, repartido entre los vasos.');
   fila2('Envío', 'Lo cargás como una venta más, con el código del envío. Suma su precio y su costo (de la hoja Envíos).');
   fila2('Devolución', 'Una fila en Ventas con cantidad negativa (ej. -1).');
@@ -664,7 +664,8 @@ function aplicarValidaciones_(ss) {
   compras.getRange('B2:B' + max).setDataValidation(reglaRango('A'));
   compras.getRange('D2:D' + max).setDataValidation(reglaPositivo);
   compras.getRange('E2:E' + max).setDataValidation(reglaNoNegativo);
-  compras.getRange('G2:G' + max).setDataValidation(reglaRango('G', 4));
+  compras.getRange('G2:G' + max).setDataValidation(reglaRango('L', 1 + ESTADOS_VENTA.length)); // Estado
+  compras.getRange('I2:I' + max).setDataValidation(reglaRango('G', 4)); // Medio de pago
 
   // Ventas
   const ventas = ss.getSheetByName(HOJAS.VENTAS);
@@ -695,6 +696,11 @@ function aplicarValidaciones_(ss) {
   caja.getRange('C11:C' + max).setDataValidation(reglaPositivo);
 }
 
+function eliminarHojaSiExiste_(ss, nombre) {
+  const hoja = ss.getSheetByName(nombre);
+  if (hoja && ss.getSheets().length > 1) ss.deleteSheet(hoja);
+}
+
 function eliminarHojaPorDefecto_(ss) {
   ['Hoja 1', 'Sheet1', 'Hoja1'].forEach(function (nombre) {
     const hoja = ss.getSheetByName(nombre);
@@ -705,7 +711,7 @@ function eliminarHojaPorDefecto_(ss) {
 }
 
 function ordenarHojas_(ss) {
-  const orden = [HOJAS.INFO, HOJAS.RESUMEN, HOJAS.VENTAS, HOJAS.COMPRAS, HOJAS.CONSUMO, HOJAS.STOCK, HOJAS.GASTOS, HOJAS.CAJA, HOJAS.PENDIENTES, HOJAS.PRODUCTOS, HOJAS.COMBOS, HOJAS.ENVIOS, HOJAS.LISTAS];
+  const orden = [HOJAS.INFO, HOJAS.RESUMEN, HOJAS.VENTAS, HOJAS.COMPRAS, HOJAS.CONSUMO, HOJAS.STOCK, HOJAS.GASTOS, HOJAS.CAJA, HOJAS.PRODUCTOS, HOJAS.COMBOS, HOJAS.ENVIOS, HOJAS.LISTAS];
   let posicion = 1;
   orden.forEach(function (nombre) {
     const hoja = ss.getSheetByName(nombre);
@@ -824,13 +830,13 @@ function hayFilaCompleta_(hoja, nombre, rango) {
         esNumero_(f[COL_ENVIOS.COSTO - 1]);
     };
   } else if (nombre === HOJAS.COMPRAS) {
-    numCols = COL_COMPRAS.MEDIO;
+    // No exigimos medio de pago: las compras fiadas se cargan sin medio.
+    numCols = COL_COMPRAS.COSTO;
     esCompleta = function (f) {
       return esFechaValida_(f[COL_COMPRAS.FECHA - 1]) &&
         normalizarCodigo_(f[COL_COMPRAS.CODIGO - 1]) !== '' &&
         esNumero_(f[COL_COMPRAS.CANTIDAD - 1]) && f[COL_COMPRAS.CANTIDAD - 1] > 0 &&
-        esNumero_(f[COL_COMPRAS.COSTO - 1]) &&
-        f[COL_COMPRAS.MEDIO - 1] !== '';
+        esNumero_(f[COL_COMPRAS.COSTO - 1]);
     };
   } else if (nombre === HOJAS.COMBOS) {
     numCols = COL_COMBOS.CANTIDAD;
@@ -857,7 +863,7 @@ function ejecutarRecalculo_(interactivo) {
   const productosFilas = leerTabla_(ss, HOJAS.PRODUCTOS, 8);
   const combosFilas = leerTabla_(ss, HOJAS.COMBOS, 5);
   const enviosFilas = leerTabla_(ss, HOJAS.ENVIOS, 3);
-  const comprasFilas = leerTabla_(ss, HOJAS.COMPRAS, 9);
+  const comprasFilas = leerTabla_(ss, HOJAS.COMPRAS, NUM_COL_COMPRAS);
   const ventasFilas = leerTabla_(ss, HOJAS.VENTAS, NUM_COL_VENTAS);
   const consumoFilas = leerTabla_(ss, HOJAS.CONSUMO, 6);
 
@@ -903,7 +909,7 @@ function leerTabla_(ss, nombre, numCols) {
  */
 function actualizarSaldosYResumen_(ss) {
   const ventasFilas = leerTabla_(ss, HOJAS.VENTAS, NUM_COL_VENTAS);
-  const comprasFilas = leerTabla_(ss, HOJAS.COMPRAS, 9);
+  const comprasFilas = leerTabla_(ss, HOJAS.COMPRAS, NUM_COL_COMPRAS);
   const gastosFilas = leerTabla_(ss, HOJAS.GASTOS, 6);
 
   const caja = ss.getSheetByName(HOJAS.CAJA);
@@ -925,17 +931,18 @@ function actualizarSaldosYResumen_(ss) {
 
   if (caja) {
     caja.getRange(2, 2, 3, 1).setValues([[r.saldoCaja], [r.saldoBanco], [r.totalDisponible]]);
+    caja.getRange(6, 2, 2, 1).setValues([[r.resumen.pendienteCobrar], [r.resumen.pendientePagar]]);
   }
 
   const resu = ss.getSheetByName(HOJAS.RESUMEN);
   if (resu) {
-    resu.getRange(2, 2, 9, 1).setValues([
+    resu.getRange(2, 2, 10, 1).setValues([
       [r.resumen.ventas], [r.resumen.costo], [r.resumen.gananciaBruta], [r.resumen.gastos],
       [r.resumen.resultadoNeto], [r.saldoCaja], [r.saldoBanco], [r.resumen.valorStock],
-      [r.resumen.pendienteCobrar]
+      [r.resumen.pendienteCobrar], [r.resumen.pendientePagar]
     ]);
-    resu.getRange(14, 1, r.meses.length, 1).setValues(r.meses.map(function (m) { return [m.fecha]; }));
-    resu.getRange(14, 2, r.meses.length, 5).setValues(r.meses.map(function (m) {
+    resu.getRange(15, 1, r.meses.length, 1).setValues(r.meses.map(function (m) { return [m.fecha]; }));
+    resu.getRange(15, 2, r.meses.length, 5).setValues(r.meses.map(function (m) {
       return [m.ventas, m.costo, m.ganancia, m.gastos, m.neto];
     }));
   }
@@ -964,7 +971,8 @@ function calcularCajaYResumen_(ventasFilas, comprasFilas, gastosFilas, movimient
     return (clave in idxPorClave) ? idxPorClave[clave] : -1;
   }
 
-  let ventasTotal = 0, costoTotal = 0, gananciaTotal = 0, gastosTotal = 0, pendienteCobrar = 0;
+  let ventasTotal = 0, costoTotal = 0, gananciaTotal = 0, gastosTotal = 0;
+  let pendienteCobrar = 0, pendientePagar = 0;
   let cajaVentas = 0, bancoVentas = 0, cajaCompras = 0, bancoCompras = 0, cajaGastos = 0, bancoGastos = 0;
   let cajaMov = 0, bancoMov = 0;
 
@@ -984,7 +992,10 @@ function calcularCajaYResumen_(ventasFilas, comprasFilas, gastosFilas, movimient
   });
 
   comprasFilas.forEach(function (f) {
+    const estado = String(f[COL_COMPRAS.ESTADO - 1]).trim();
     const total = num(f[COL_COMPRAS.TOTAL - 1]);
+    // Fiado: la compra sube el stock pero no descuenta Caja/Banco hasta pagarla.
+    if (estado === 'Fiado') { pendientePagar += total; return; }
     const medio = f[COL_COMPRAS.MEDIO - 1];
     if (medio === 'Caja') cajaCompras += total;
     else if (medio === 'Banco') bancoCompras += total;
@@ -1026,7 +1037,8 @@ function calcularCajaYResumen_(ventasFilas, comprasFilas, gastosFilas, movimient
       gastos: redondear2_(gastosTotal),
       resultadoNeto: redondear2_(gananciaTotal - gastosTotal),
       valorStock: redondear2_(num(valorStock)),
-      pendienteCobrar: redondear2_(pendienteCobrar)
+      pendienteCobrar: redondear2_(pendienteCobrar),
+      pendientePagar: redondear2_(pendientePagar)
     },
     meses: meses
   };
@@ -1058,11 +1070,13 @@ function escribirResultados_(ss, r, productosFilas, comprasFilas, ventasFilas) {
   hojaCompras.getRange(2, COL_COMPRAS.NOMBRE, FILAS_MAX, 1).clearContent();
   hojaCompras.getRange(2, COL_COMPRAS.TOTAL, FILAS_MAX, 1).clearContent();
   hojaCompras.getRange(2, COL_COMPRAS.RESTANTE, FILAS_MAX, 1).clearContent();
+  hojaCompras.getRange(2, COL_COMPRAS.AVISO, FILAS_MAX, 1).clearContent();
   if (r.comprasOut.length > 0) {
     const n = r.comprasOut.length;
     hojaCompras.getRange(2, COL_COMPRAS.NOMBRE, n, 1).setValues(r.comprasOut.map(function (c) { return [c.nombre]; }));
     hojaCompras.getRange(2, COL_COMPRAS.TOTAL, n, 1).setValues(r.comprasOut.map(function (c) { return [c.total]; }));
     hojaCompras.getRange(2, COL_COMPRAS.RESTANTE, n, 1).setValues(r.comprasOut.map(function (c) { return [c.restante]; }));
+    hojaCompras.getRange(2, COL_COMPRAS.AVISO, n, 1).setValues(r.comprasOut.map(function (c) { return [c.aviso]; }));
   }
 
   // --- Combos: nombres del combo y del componente ---
@@ -1092,21 +1106,6 @@ function escribirResultados_(ss, r, productosFilas, comprasFilas, ventasFilas) {
     if (r.consumoOut && r.consumoOut.length > 0) {
       hojaConsumo.getRange(2, COL_CONSUMO.NOMBRE, r.consumoOut.length, 1).setValues(r.consumoOut.map(function (c) { return [c.nombre]; }));
       hojaConsumo.getRange(2, COL_CONSUMO.COSTO, r.consumoOut.length, 1).setValues(r.consumoOut.map(function (c) { return [c.costo]; }));
-    }
-  }
-
-  // --- Pendientes de cobrar (ventas fiadas) ---
-  const hojaPend = ss.getSheetByName(HOJAS.PENDIENTES);
-  if (hojaPend) {
-    hojaPend.getRange(5, 1, FILAS_MAX, 6).clearContent();
-    const pend = r.pendientesOut || [];
-    let totalCobrar = 0;
-    pend.forEach(function (p) { if (esNumero_(p.total)) totalCobrar += p.total; });
-    hojaPend.getRange('B2').setValue(redondear2_(totalCobrar));
-    if (pend.length > 0) {
-      hojaPend.getRange(5, 1, pend.length, 6).setValues(pend.map(function (p) {
-        return [p.fecha, p.codigo, p.nombre, p.cantidad, p.total, p.cliente];
-      }));
     }
   }
 
@@ -1276,11 +1275,10 @@ function explotarDemanda_(codigo, cantidad, productos, combos) {
  * Motor de recálculo completo. Recibe las filas crudas de las hojas (tal como las
  * devuelve getValues, sin encabezado) y devuelve qué escribir en cada hoja:
  *  - ventasOut:   [{nombre, total, costo, ganancia, aviso, nota, precioCompletado}] (uno por fila de Ventas)
- *  - comprasOut:  [{nombre, total, restante}] (uno por fila de Compras)
+ *  - comprasOut:  [{nombre, total, restante, aviso}] (uno por fila de Compras)
  *  - combosOut:   [{nombreCombo, nombreComp}] (uno por fila de Combos)
  *  - consumoOut:  [{nombre, costo}] (uno por fila de Consumo barra)
  *  - enviosOut:   [{nombre}] (uno por fila de Envíos)
- *  - pendientesOut: [{fecha, codigo, nombre, cantidad, total, cliente}] (ventas fiadas)
  *  - stockOut:    [{codigo, nombre, comprado, vendido, consumido, stock, ultimoCosto, valuacion, aviso}]
  *  - productosAuto: Map código -> {stock, ultimoCosto, valuacion} ('' en combos/vasos/envíos)
  *  - errores:     [{hoja, fila, mensaje}]
@@ -1288,7 +1286,8 @@ function explotarDemanda_(codigo, cantidad, productos, combos) {
  * Tipos de producto: Producto (stock propio FIFO), Combo (FIFO de componentes),
  * Vaso (costo repartido por cierre desde Consumo barra) y Envío (costo de la hoja Envíos).
  * Las ventas fiadas (Estado=Fiado) descuentan stock pero no cargan costo/ganancia ni
- * suman a Caja/Resumen hasta que se marcan Pagado.
+ * suman a Caja/Resumen hasta que se marcan Pagado. Las compras fiadas suben el stock
+ * pero no descuentan Caja/Banco hasta marcarse Pagado (el total queda "pendiente de pagar").
  */
 function motorFIFO_(productosFilas, combosFilas, comprasFilas, ventasFilas, consumoFilas, enviosFilas) {
   consumoFilas = consumoFilas || [];
@@ -1303,10 +1302,9 @@ function motorFIFO_(productosFilas, combosFilas, comprasFilas, ventasFilas, cons
   const ventasOut = ventasFilas.map(function () {
     return { nombre: '', total: '', costo: '', ganancia: '', aviso: '', nota: '', precioCompletado: null };
   });
-  const comprasOut = comprasFilas.map(function () { return { nombre: '', total: '', restante: '' }; });
+  const comprasOut = comprasFilas.map(function () { return { nombre: '', total: '', restante: '', aviso: '' }; });
   const consumoOut = consumoFilas.map(function () { return { nombre: '', costo: '' }; });
-  const pendientesOut = [];
-  const ventaInfos = []; // ventas válidas (para gating de fiado y pendientes)
+  const ventaInfos = []; // ventas válidas (para gating de fiado)
   const vasoVentas = []; // ventas de vasos (el costo se asigna por cierre)
 
   // Nombres del combo y del componente (columnas automáticas de la hoja Combos)
@@ -1332,6 +1330,7 @@ function motorFIFO_(productosFilas, combosFilas, comprasFilas, ventasFilas, cons
     const codigo = normalizarCodigo_(f[COL_COMPRAS.CODIGO - 1]);
     const cantidad = f[COL_COMPRAS.CANTIDAD - 1];
     const costo = f[COL_COMPRAS.COSTO - 1];
+    const estado = String(f[COL_COMPRAS.ESTADO - 1]).trim() === 'Fiado' ? 'Fiado' : 'Pagado';
     const medio = f[COL_COMPRAS.MEDIO - 1];
     // Fila apenas empezada (ej. solo una fecha, sin código ni cantidad): no es error, se ignora.
     if (codigo === '' && !esNumero_(cantidad)) return;
@@ -1343,15 +1342,19 @@ function motorFIFO_(productosFilas, combosFilas, comprasFilas, ventasFilas, cons
     comprasOut[i].total = (esNumero_(cantidad) && esNumero_(costo)) ? redondear2_(cantidad * costo) : '';
     if (!codigo) errs.push('falta el código del producto');
     else if (!prod) errs.push('el código "' + codigo + '" no existe en Productos');
-    else if (prod.tipo === 'Combo') errs.push('los combos no se compran (comprá sus componentes)');
+    else if (prod.tipo !== 'Producto') errs.push('solo se compran productos (los combos, vasos y envíos no se compran)');
     if (!esNumero_(cantidad) || cantidad <= 0) errs.push('la cantidad debe ser un número mayor a 0');
     if (!esNumero_(costo) || costo < 0) errs.push('el costo unitario debe ser un número (0 o más)');
 
     if (errs.length > 0) {
+      comprasOut[i].aviso = errs.join('; ');
       errores.push({ hoja: HOJAS.COMPRAS, fila: fila, mensaje: errs.join('; ') + ' — la fila NO se contó' });
       return;
     }
-    if (medio === '' || medio === null) {
+    // La compra SIEMPRE sube el stock (entra al timeline). Lo que cambia con el fiado es la caja.
+    if (estado === 'Fiado') {
+      comprasOut[i].aviso = 'FIADO: pendiente de pagar';
+    } else if (medio === '' || medio === null) {
       errores.push({ hoja: HOJAS.COMPRAS, fila: fila, mensaje: 'falta el medio de pago (la compra se contó para el stock, pero no descuenta de Caja/Banco)' });
     }
     eventos.push({ clave: claveFecha_(fecha), prioridad: 0, fila: fila, tipo: 'compra', codigo: codigo, cantidad: cantidad, costo: costo, indice: i });
@@ -1659,10 +1662,6 @@ function motorFIFO_(productosFilas, combosFilas, comprasFilas, ventasFilas, cons
       o.costo = '';
       o.ganancia = '';
       o.aviso = 'FIADO: pendiente de cobrar' + (info.avisos.length ? ' | ' + info.avisos.join(' | ') : '');
-      pendientesOut.push({
-        fecha: info.fecha, codigo: info.codigo, nombre: info.nombre,
-        cantidad: info.cantidad, total: esNumero_(info.total) ? info.total : '', cliente: info.cliente
-      });
     } else {
       o.aviso = info.avisos.join(' | ');
     }
@@ -1674,7 +1673,6 @@ function motorFIFO_(productosFilas, combosFilas, comprasFilas, ventasFilas, cons
     combosOut: combosOut,
     consumoOut: consumoOut,
     enviosOut: enviosOut,
-    pendientesOut: pendientesOut,
     stockOut: stockOut,
     productosAuto: productosAuto,
     errores: errores
